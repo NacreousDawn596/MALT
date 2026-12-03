@@ -12,6 +12,7 @@ from malt.runtime.controlsys import (
     parallel,
     pole,
     series,
+    ss,
     stepinfo,
     tf,
     zero,
