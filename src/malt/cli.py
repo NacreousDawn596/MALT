@@ -10,8 +10,6 @@ from . import __version__
 from .compiler import compile_source
 from .diagnostics import render_error, render_warning, render_warnings_json
 from .errors import MaltError
-from .executor import execute
-from .runtime import graphics as _graphics
 
 
 def _read_source(path: str) -> str:
@@ -80,6 +78,12 @@ def cmd_eval(args: argparse.Namespace) -> int:
         if args.show_generated:
             print(unit.show_generated())
             return 0
+        # Import the runtime only when executing code. In particular, `malt gui`
+        # must let gui.py select its Qt6 backend before runtime.graphics imports
+        # matplotlib.pyplot (the installed CLI may otherwise preselect Qt5Agg).
+        from .executor import execute
+        from .runtime import graphics as _graphics
+
         execute(unit)
         _graphics.show_if_any()
         return 0
@@ -102,6 +106,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         if args.show_generated:
             print(unit.show_generated())
             return 0
+        # Import the runtime only when executing code. In particular, `malt gui`
+        # must let gui.py select its Qt6 backend before runtime.graphics imports
+        # matplotlib.pyplot (the installed CLI may otherwise preselect Qt5Agg).
+        from .executor import execute
+        from .runtime import graphics as _graphics
+
         execute(unit)
         _graphics.show_if_any()
         return 0
