@@ -323,6 +323,7 @@ from .graphics import (  # noqa: E402
     hold,
     image,
     imagesc,
+    imread,
     legend,
     loglog,
     mesh,
