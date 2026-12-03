@@ -637,8 +637,11 @@ def bode(sys: Any, w: Any = None, nout: int = 2) -> Any:
 
 
 def freqresp(sys: Any, w: Any) -> np.ndarray:
+    """Evaluate the complex frequency response at angular frequencies w."""
     s = _lti(sys)
-    w = np.asarray(as_array(w)).flatten()
+    w = np.asarray(as_array(w), dtype=float).flatten()
+    if w.size == 0 or np.any(w < 0) or not np.all(np.isfinite(w)):
+        raise RuntimeError_("frequency vector must contain finite non-negative values")
     _, h = _sig.freqresp(s, w)
     return np.asarray(h).reshape(-1, 1)
 
