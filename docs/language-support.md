@@ -102,16 +102,16 @@ Dormand–Prince).
 ## Control systems
 
 Continuous-time SISO transfer functions and state-space models are provided by
-\`tf\` and \`ss\`. The toolbox includes response analysis (\`step\`, \`impulse\`,
-\`lsim\`, \`stepinfo\`), interconnections (\`feedback\`, \`series\`, \`parallel\`),
+`tf` and `ss`. The toolbox includes response analysis (`step`, `impulse`,
+`lsim`, `stepinfo`), interconnections (`feedback`, `series`, `parallel`),
 pole/zero and stability analysis, Bode/Nyquist/frequency response, state-space
-conversions (\`tf2ss\`, \`ss2tf\`, \`tfdata\`, \`ssdata\`, \`tf2zp\`, \`zp2tf\`,
-\`ss2zp\`), discretization (\`c2d\`, \`d2c\`), and basic state feedback/LQR
-routines (\`ctrb\`, \`obsv\`, \`place\`, \`acker\`, \`lqr\`, \`dlqr\`).
+conversions (`tf2ss`, `ss2tf`, `tfdata`, `ssdata`, `tf2zp`, `zp2tf`,
+`ss2zp`), discretization (`c2d`, `d2c`), and basic state feedback/LQR
+routines (`ctrb`, `obsv`, `place`, `acker`, `lqr`, `dlqr`).
 
 MATLAB-style multiple-output assignments are supported for response, conversion,
-and analysis routines, for example \`[y, t] = step(sys)\` and
-\`[A, B, C, D] = tf2ss(num, den)\`. State-space append preserves the resulting
+and analysis routines, for example `[y, t] = step(sys)` and
+`[A, B, C, D] = tf2ss(num, den)`. State-space append preserves the resulting
 multi-input/multi-output model. Time-response plotting currently targets SISO
 systems; broader MIMO response handling remains outside this subset.
 
