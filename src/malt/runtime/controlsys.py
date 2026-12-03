@@ -22,8 +22,8 @@ def _poly(x: Any) -> np.ndarray:
         raise RuntimeError_("transfer function coefficients cannot be empty")
     if not np.all(np.isfinite(a)):
         raise RuntimeError_("transfer function coefficients must be finite")
-    # A zero numerator is a valid zero transfer function; keep it intact.
-    return np.trim_zeros(a, trim="f") if np.any(a) else a
+    # A zero numerator is valid; normalize any all-zero vector to [0].
+    return np.trim_zeros(a, trim="f") if np.any(a) else np.array([0.0])
 
 
 class TransferFunction:
