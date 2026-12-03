@@ -88,7 +88,7 @@ The normative semantics are in `docs/semantics.md`; the tests are in `tests/`
 | Type predicates `isnumeric ischar isempty isscalar isvector ismatrix isrow iscolumn isreal isfloat islogical isnan isinf isfinite` | ✅ | |
 | String helpers `lower upper strcmp strcmpi strcat strjoin strsplit num2str` | ✅ | |
 | Linear algebra `det inv rank trace norm cond eig svd lu qr chol pinv polyfit` | ✅ | |
-| `` `/` (solve; singular → least squares) | ✅ | |
+| Left/right matrix division (solve; singular → least squares) | ✅ | |
 | `eig`/`eigvals` (sorted ascending, real when applicable) | ✅ | |
 | `integral fzero roots ode45` | ✅ | SciPy-backed |
 | Complex arithmetic | ✅ | |
@@ -133,7 +133,7 @@ The normative semantics are in `docs/semantics.md`; the tests are in `tests/`
 | Source-aware errors (file/line + excerpt) | ✅ | |
 | Error categories (index/dimension/undefined/…) | ✅ | |
 | Char arithmetic (`'a' + 1`) | 🔸 | MATLAB does ASCII arithmetic; MALT rejects |
-| Singular `` solve | ✅ | least-squares fallback, no crash |
+| Singular left-division solve | ✅ | least-squares fallback, no crash |
 
 ## Intentionally different (summary)
 
