@@ -99,8 +99,8 @@ def test_character_matrix_concatenation_with_num2str():
 
 def test_character_matrix_multiple_rows():
     ns, out = run_source(
-        "s = ['left'; 'rght'];\\nis_text = ischar(s);\\ndisp(s);\\n"
+        "s = ['left'; 'rght'];\nis_text = ischar(s);\ndisp(s);\n"
     )
     assert ns["s"].shape == (2, 4)
     assert scalar(ns, "is_text") == 1
-    assert out.strip() == "left\\nrght"
+    assert out.strip() == "left\nrght"
