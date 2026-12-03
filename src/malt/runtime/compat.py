@@ -28,7 +28,11 @@ def isnumeric(x: Any) -> np.ndarray:
 
 
 def ischar(x: Any) -> np.ndarray:
-    return _logical(isinstance(as_array(x), str))
+    a = as_array(x)
+    return _logical(
+        isinstance(a, str)
+        or (isinstance(a, np.ndarray) and a.dtype.kind in {"U", "S"})
+    )
 
 
 def isempty(x: Any) -> np.ndarray:
