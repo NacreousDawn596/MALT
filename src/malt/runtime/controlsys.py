@@ -1,9 +1,4 @@
-"""Control systems: transfer functions, step/impulse responses, and analysis.
-
-A MATLAB-compatible subset built on SciPy's signal module. Exposes ``tf``,
-``ss``, ``dcgain``, ``step``, ``impulse``, ``lsim``, ``stepinfo``,
-``feedback``, ``series``, ``parallel``, ``pole``, and ``zero``.
-"""
+"""Control systems: transfer-function and state-space models and analysis."""
 
 from __future__ import annotations
 
@@ -25,6 +20,11 @@ def _poly(x: Any) -> np.ndarray:
     a = np.asarray(a, dtype=float).reshape(-1)
     if a.size == 0:
         raise RuntimeError_("transfer function coefficients cannot be empty")
+    if not np.all(np.isfinite(a)):
+        raise RuntimeError_("transfer function coefficients must be finite")
+    a = np.trim_zeros(a, trim="f")
+    if a.size == 0:
+        raise RuntimeError_("transfer function polynomial cannot be identically zero")
     return a
 
 
@@ -53,10 +53,19 @@ class StateSpace:
     __slots__ = ("A", "B", "C", "D")
 
     def __init__(self, A: Any, B: Any, C: Any, D: Any) -> None:
-        self.A = np.atleast_2d(np.asarray(A, dtype=float))
-        self.B = np.atleast_2d(np.asarray(B, dtype=float))
-        self.C = np.atleast_2d(np.asarray(C, dtype=float))
-        self.D = np.atleast_2d(np.asarray(D, dtype=float))
+        self.A = np.atleast_2d(np.asarray(as_array(A), dtype=float))
+        self.B = np.atleast_2d(np.asarray(as_array(B), dtype=float))
+        self.C = np.atleast_2d(np.asarray(as_array(C), dtype=float))
+        self.D = np.atleast_2d(np.asarray(as_array(D), dtype=float))
+        n = self.A.shape[0]
+        if self.A.shape != (n, n):
+            raise RuntimeError_("state matrix A must be square")
+        if self.B.shape[0] != n or self.C.shape[1] != n:
+            raise RuntimeError_("state-space dimensions of A, B, and C are inconsistent")
+        if self.D.shape != (self.C.shape[0], self.B.shape[1]):
+            raise RuntimeError_("feedthrough matrix D has incompatible dimensions")
+        if not all(np.all(np.isfinite(x)) for x in (self.A, self.B, self.C, self.D)):
+            raise RuntimeError_("state-space matrices must contain finite values")
 
     def _scipy(self) -> _sig.StateSpace:
         return _sig.StateSpace(self.A, self.B, self.C, self.D)
@@ -105,18 +114,30 @@ def dcgain(sys: Any) -> np.ndarray:
     return np.array([[_dcgain_tf(np.asarray(s.num).reshape(-1), np.asarray(s.den).reshape(-1))]])
 
 
-def _response(sys: Any, method: str) -> tuple[np.ndarray, np.ndarray]:
+def _time_vector(value: Any, name: str) -> np.ndarray:
+    t = np.asarray(as_array(value), dtype=float).reshape(-1)
+    if t.size < 2:
+        raise RuntimeError_(f"{name} must contain at least two samples")
+    if not np.all(np.isfinite(t)) or np.any(np.diff(t) <= 0):
+        raise RuntimeError_(f"{name} must be finite and strictly increasing")
+    return t
+
+
+def _response(sys: Any, method: str, time_spec: Any = None) -> tuple[np.ndarray, np.ndarray]:
     s = _lti(sys)
-    if method == "step":
-        T, y = _sig.step(s)
+    if method not in {"step", "impulse"}:
+        raise RuntimeError_(f"unsupported response type: {method}")
+    if time_spec is None:
+        T, y = _sig.step(s) if method == "step" else _sig.impulse(s)
     else:
-        T, y = _sig.impulse(s)
+        T = _time_vector(time_spec, "time vector")
+        T, y = _sig.step(s, T=T) if method == "step" else _sig.impulse(s, T=T)
     return np.asarray(T).reshape(-1), np.asarray(y).reshape(-1)
 
 
-def step(sys: Any, *args: Any) -> np.ndarray:
-    """Plot the unit step response and return the output vector."""
-    T, y = _response(sys, "step")
+def step(sys: Any, time_spec: Any = None) -> np.ndarray:
+    """Plot and return the unit-step response; optionally accept a time vector."""
+    T, y = _response(sys, "step", time_spec)
     _graphics.plot(T, y)
     _graphics.xlabel("Time (seconds)")
     _graphics.ylabel("Amplitude")
@@ -124,9 +145,9 @@ def step(sys: Any, *args: Any) -> np.ndarray:
     return y.reshape(-1, 1)
 
 
-def impulse(sys: Any, *args: Any) -> np.ndarray:
-    """Plot the unit impulse response and return the output vector."""
-    T, y = _response(sys, "impulse")
+def impulse(sys: Any, time_spec: Any = None) -> np.ndarray:
+    """Plot and return the unit-impulse response; optionally accept a time vector."""
+    T, y = _response(sys, "impulse", time_spec)
     _graphics.plot(T, y)
     _graphics.xlabel("Time (seconds)")
     _graphics.ylabel("Amplitude")
@@ -138,7 +159,11 @@ def lsim(sys: Any, u: Any, t: Any) -> np.ndarray:
     """Plot the response to input ``u`` over times ``t`` and return the output."""
     s = _lti(sys)
     u_arr = np.asarray(as_array(u), dtype=float).reshape(-1)
-    t_arr = np.asarray(as_array(t), dtype=float).reshape(-1)
+    t_arr = _time_vector(t, "time vector")
+    if u_arr.size != t_arr.size:
+        raise RuntimeError_("input signal and time vector must have the same number of samples")
+    if not np.all(np.isfinite(u_arr)):
+        raise RuntimeError_("input signal must contain finite values")
     T, y, _ = _sig.lsim(s, U=u_arr, T=t_arr)
     _graphics.plot(T, y)
     return np.asarray(y).reshape(-1, 1)
@@ -156,30 +181,48 @@ def _first_cross(t: np.ndarray, y: np.ndarray, level: float) -> float | None:
 
 
 def _settling_time(t: np.ndarray, y: np.ndarray, band: float) -> float:
-    """Last time the normalized response leaves the ``±band`` band."""
-    above = np.abs(y - 1.0) > band
-    idx = np.flatnonzero(above)
+    """First time after which the normalized response stays within the band."""
+    outside = np.abs(y - 1.0) > band
+    idx = np.flatnonzero(outside)
     if idx.size == 0:
         return float(t[0])
-    return float(t[idx[-1]])
+    if idx[-1] == len(t) - 1:
+        return float("inf")
+    return float(t[int(idx[-1]) + 1])
 
 
-def stepinfo(sys: Any) -> Struct:
-    """Step-response characteristics (rise time, settling time, overshoot…)."""
-    T, y = _response(sys, "step")
+def stepinfo(sys: Any, time_spec: Any = None, settling_threshold: Any = 0.02) -> Struct:
+    """Return rise time, settling time, overshoot, peak and steady-state value.
+
+    Rise time is measured from 10% to 90% of the actual steady-state change.
+    The settling threshold is a fraction of that change (0.02 = 2%).
+    """
+    T, y = _response(sys, "step", time_spec)
+    threshold = float(scalar_value(settling_threshold))
+    if not 0.0 < threshold < 1.0:
+        raise RuntimeError_("settling threshold must be between 0 and 1")
     yf = float(y[-1])
+    y0 = float(y[0])
+    delta = yf - y0
+    peak_idx = int(np.argmax(np.abs(y - yf)))
     peak = float(np.max(y))
-    peak_idx = int(np.argmax(y))
-    if abs(yf) < 1e-15:
+    if abs(delta) < 1e-15:
         rise = settling = np.nan
         overshoot = 0.0
     else:
-        yn = y / yf
+        yn = (y - y0) / delta
         t10 = _first_cross(T, yn, 0.1)
         t90 = _first_cross(T, yn, 0.9)
         rise = (t90 - t10) if (t10 is not None and t90 is not None) else np.nan
-        settling = _settling_time(T, yn, 0.02)
-        overshoot = (peak - yf) / yf * 100.0
+        normalized_error = np.abs((y - yf) / delta)
+        outside = np.flatnonzero(normalized_error > threshold)
+        if outside.size == 0:
+            settling = float(T[0])
+        elif outside[-1] == len(T) - 1:
+            settling = float("inf")
+        else:
+            settling = float(T[int(outside[-1]) + 1])
+        overshoot = max(0.0, (float(np.max((y - yf) / delta))) * 100.0)
     return Struct(
         {
             "RiseTime": float(rise),
@@ -236,16 +279,18 @@ def parallel(sys1: Any, sys2: Any) -> TransferFunction:
 def pole(sys: Any) -> np.ndarray:
     """Poles of a transfer function or state-space model."""
     s = _lti(sys)
-    return np.roots(np.asarray(s.den).reshape(-1)).reshape(-1, 1)
+    values = np.linalg.eigvals(s.A) if isinstance(s, _sig.StateSpace) else np.roots(s.den)
+    return np.asarray(values).reshape(-1, 1)
 
 
 def zero(sys: Any) -> np.ndarray:
-    """Zeros of a transfer function (state-space models return their zeros)."""
-    if isinstance(sys, TransferFunction):
-        return np.roots(np.asarray(sys.num).reshape(-1)).reshape(-1, 1)
+    """Zeros of a transfer function or state-space model."""
     s = _lti(sys)
-    z, _, _ = _sig.ss2zpk(np.asarray(s.A), np.asarray(s.B), np.asarray(s.C), np.asarray(s.D))
-    return np.asarray(z, dtype=float).reshape(-1, 1)
+    if isinstance(s, _sig.StateSpace):
+        z, _, _ = _sig.ss2zpk(s.A, s.B, s.C, s.D)
+    else:
+        z, _, _ = _sig.tf2zpk(s.num, s.den)
+    return np.asarray(z).reshape(-1, 1)
 
 
 # ---------------------------------------------------------------------------
@@ -271,10 +316,9 @@ def evalfr(sys: Any, s: Any) -> np.ndarray:
 
 
 def isstable(sys: Any) -> np.ndarray:
-    s = _lti(sys)
-    p = np.roots(np.asarray(s.den).reshape(-1))
-    stable = all(np.real(p) < 0)
-    return np.array([[1.0 if stable else 0.0]])
+    """Return 1 when all continuous-time poles are in the open left half-plane."""
+    p = pole(sys).reshape(-1)
+    return np.array([[1.0 if np.all(np.real(p) < 0) else 0.0]])
 
 
 def isproper(sys: Any) -> np.ndarray:
@@ -389,10 +433,17 @@ def append(*systems: Any) -> TransferFunction:
 
 def c2d(sys: Any, Ts: Any, method: Any = "zoh") -> TransferFunction:
     num, den = _tf_arrays(sys)
-    Ts = float(scalar_value(Ts))
-    method_map = {"zoh": "zoh", "foh": "foh", "tustin": "bilinear", "bilinear": "bilinear", "matched": "matched"}
-    m = method_map.get(str(method).lower(), "zoh")
-    num_d, den_d, _ = _sig.cont2discrete((num, den), Ts, method=m)
+    sample_time = float(scalar_value(Ts))
+    if not np.isfinite(sample_time) or sample_time <= 0:
+        raise RuntimeError_("sample time must be a positive finite number")
+    method_map = {
+        "zoh": "zoh", "foh": "foh", "tustin": "bilinear",
+        "bilinear": "bilinear", "impulse": "impulse",
+    }
+    key = str(method).lower()
+    if key not in method_map:
+        raise RuntimeError_(f"unsupported discretization method '{method}'")
+    num_d, den_d, _ = _sig.cont2discrete((num, den), sample_time, method=method_map[key])
     return TransferFunction(np.asarray(num_d).flatten(), np.asarray(den_d).flatten())
 
 
@@ -410,10 +461,10 @@ def _bilinear_subst(poly: np.ndarray, Ts: float) -> np.ndarray:
 def d2c(sys: Any, Ts: Any = 1.0) -> TransferFunction:
     """Discrete-to-continuous via the inverse bilinear (Tustin) transform."""
     num, den = _tf_arrays(sys)
-    Ts = float(scalar_value(Ts))
-    num_c = _bilinear_subst(num, Ts)
-    den_c = _bilinear_subst(den, Ts)
-    return TransferFunction(num_c, den_c)
+    sample_time = float(scalar_value(Ts))
+    if not np.isfinite(sample_time) or sample_time <= 0:
+        raise RuntimeError_("sample time must be a positive finite number")
+    return TransferFunction(_bilinear_subst(num, sample_time), _bilinear_subst(den, sample_time))
 
 
 def pid(Kp: Any, Ki: Any = 0, Kd: Any = 0) -> TransferFunction:
@@ -540,24 +591,35 @@ def nyquist(sys: Any) -> tuple[np.ndarray, np.ndarray]:
 
 
 def gensig(kind: Any, tau: Any, tfinal: Any, Ts: Any = None) -> tuple[np.ndarray, np.ndarray]:
-    k = str(kind).lower()
-    tfinal = float(scalar_value(tfinal))
-    Ts = float(scalar_value(Ts)) if Ts is not None else tfinal / 1000.0
-    t = np.arange(0, tfinal + Ts, Ts)
-    tau = float(scalar_value(tau))
-    if k in ("sin", "sine"):
-        u = np.sin(2 * np.pi * t / tau)
-    elif k in ("square",):
-        u = _sig.square(2 * np.pi * t / tau)
-    elif k in ("pulse",):
-        u = _sig.square(2 * np.pi * t / tau, duty=0.5)
+    """Generate sine, square, or pulse test signals and their time vector."""
+    kind_name = str(kind).lower()
+    final_time = float(scalar_value(tfinal))
+    sample_time = float(scalar_value(Ts)) if Ts is not None else final_time / 1000.0
+    period = float(scalar_value(tau))
+    if not np.isfinite(final_time) or final_time <= 0:
+        raise RuntimeError_("final time must be a positive finite number")
+    if not np.isfinite(sample_time) or sample_time <= 0:
+        raise RuntimeError_("sample time must be a positive finite number")
+    if not np.isfinite(period) or period <= 0:
+        raise RuntimeError_("signal period must be a positive finite number")
+    t = np.arange(0, final_time + sample_time * 0.5, sample_time)
+    if kind_name in ("sin", "sine"):
+        u = np.sin(2 * np.pi * t / period)
+    elif kind_name in ("square", "pulse"):
+        u = _sig.square(2 * np.pi * t / period, duty=0.5)
     else:
-        u = np.zeros_like(t)
+        raise RuntimeError_(f"unsupported signal type '{kind}'")
     return u.reshape(-1, 1), t.reshape(-1, 1)
 
 
 def initial(sys: Any, x0: Any) -> np.ndarray:
+    """Return the zero-input response for the supplied initial state."""
     s = _lti(sys)
-    x0 = np.asarray(as_array(x0)).flatten()
-    _, y, _ = _sig.lsim(s, U=np.zeros(100), T=np.linspace(0, 1, 100), X0=x0)
+    if isinstance(s, _sig.TransferFunction):
+        s = s.to_ss()
+    x0_arr = np.asarray(as_array(x0), dtype=float).reshape(-1)
+    if x0_arr.size != s.A.shape[0]:
+        raise RuntimeError_("initial state vector must match the number of states")
+    t = np.linspace(0.0, 1.0, 100)
+    _, y, _ = _sig.lsim(s, U=np.zeros_like(t), T=t, X0=x0_arr)
     return np.asarray(y).reshape(-1, 1)
