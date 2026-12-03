@@ -121,7 +121,7 @@ Phase 1: `plot figure subplot title xlabel ylabel legend grid hold xlim ylim
 axis` — ✅.
 Phase 2: `scatter bar histogram stem stairs semilogy semilogx loglog errorbar
 fill` — ✅.
-Phase 3: `imagesc image colorbar contour contourf mesh surf view zlabel` — ✅.
+Phase 3: `imagesc image imread colorbar contour contourf mesh surf view zlabel` — ✅.\n\n`imread(filename)` loads an image from a path string (relative paths use the\ncurrent working directory); no interactive file-picker dialog is provided.
 
 Saving: `saveas exportgraphics` — ✅ (PNG validated in tests).
 
