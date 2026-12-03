@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- Control-system routines now follow MATLAB-style multi-output semantics from
+  .m programs, including response time vectors, state-space conversion data,
+  Bode/Nyquist outputs, and optional output counts passed as keyword arguments.
+- Corrected state-space controllability/observability, LQR, Ackermann pole
+  placement, Lyapunov sign convention, feedback defaults, and gain-preserving
+  pole-zero cancellation.
+- Validated control-system matrices, time/frequency vectors, sample times, and
+  discretization method names; preserved appended models as state-space systems.
+
 All notable changes to MALT are documented here. This project follows
 `major.minor.patch`; within `0.x`, breaking changes bump the minor version.
 
