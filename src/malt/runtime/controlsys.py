@@ -109,8 +109,8 @@ def dcgain(sys: Any) -> np.ndarray:
         try:
             gain = D - C @ np.linalg.solve(A, B)
         except np.linalg.LinAlgError:
-            gain = D  # A singular: no well-defined DC gain
-        return np.array([[float(np.asarray(gain).reshape(-1)[0])]])
+            gain = np.full_like(D, np.nan, dtype=float)
+        return np.asarray(gain, dtype=float)
     return np.array([[_dcgain_tf(np.asarray(s.num).reshape(-1), np.asarray(s.den).reshape(-1))]])
 
 
@@ -230,8 +230,8 @@ def stepinfo(sys: Any, time_spec: Any = None, settling_threshold: Any = 0.02) ->
     yf = float(y[-1])
     y0 = float(y[0])
     delta = yf - y0
-    peak_idx = int(np.argmax(np.abs(y - yf)))
-    peak = float(np.max(y))
+    peak_idx = int(np.argmax(y))
+    peak = float(y[peak_idx])
     if abs(delta) < 1e-15:
         rise = settling = np.nan
         overshoot = 0.0
@@ -275,14 +275,19 @@ def _tf_arrays(sys: Any) -> tuple[np.ndarray, np.ndarray]:
     return np.asarray(s.num).reshape(-1), np.asarray(s.den).reshape(-1)
 
 
-def feedback(sys1: Any, sys2: Any, sign: Any = -1) -> TransferFunction:
-    """Feedback interconnection (``sign=-1`` negative by default, ``+1`` positive)."""
+def feedback(sys1: Any, sys2: Any = 1.0, sign: Any = -1) -> TransferFunction:
+    """Feedback interconnection; sign=-1 is negative feedback by default."""
     n1, d1 = _tf_arrays(sys1)
+    if not isinstance(sys2, (TransferFunction, StateSpace, _sig.lti)):
+        value = np.asarray(as_array(sys2))
+        if value.size == 1:
+            sys2 = tf(float(value.reshape(-1)[0]))
     n2, d2 = _tf_arrays(sys2)
-    s = float(np.asarray(sign).reshape(-1)[0])
-    # negative feedback (s=-1) adds n1*n2; positive feedback (s=+1) subtracts it.
+    sign_value = float(scalar_value(sign))
+    if sign_value not in (-1.0, 1.0):
+        raise RuntimeError_("feedback sign must be -1 (negative) or +1 (positive)")
     num = np.polymul(n1, d2)
-    den = np.polyadd(np.polymul(d1, d2), -s * np.polymul(n1, n2))
+    den = np.polyadd(np.polymul(d1, d2), -sign_value * np.polymul(n1, n2))
     return TransferFunction(num, den)
 
 
@@ -418,42 +423,47 @@ def ss2zp(A: Any, B: Any, C: Any, D: Any, nout: int = 3) -> Any:
     return outputs[:nout] if nout >= 2 else outputs[0]
 
 
-def minreal(sys: Any) -> TransferFunction:
+def minreal(sys: Any, tolerance: Any = 1e-9) -> TransferFunction:
+    """Cancel matching pole-zero pairs without changing the transfer gain."""
     num, den = _tf_arrays(sys)
-    num, den = num.astype(float), den.astype(float)
-    while len(num) > 1 and len(den) > 1:
-        r = np.roots(den)
-        changed = False
-        for root in r:
-            if abs(np.polyval(num, root)) < 1e-9:
-                num = np.poly(np.delete(np.roots(num), np.argmin(np.abs(np.roots(num) - root))))
-                den = np.poly(np.delete(np.roots(den), np.argmin(np.abs(np.roots(den) - root))))
-                changed = True
-                break
-        if not changed:
+    tol = float(scalar_value(tolerance))
+    if not np.isfinite(tol) or tol <= 0:
+        raise RuntimeError_("minreal tolerance must be a positive finite number")
+    numerator_gain, denominator_gain = float(num[0]), float(den[0])
+    zeros = list(np.roots(num))
+    poles = list(np.roots(den))
+    remaining_zeros = list(zeros)
+    remaining_poles = list(poles)
+    for pole_value in poles:
+        if not remaining_zeros:
             break
-    return TransferFunction(np.trim_zeros(num, "f"), np.trim_zeros(den, "f"))
+        distances = np.abs(np.asarray(remaining_zeros) - pole_value)
+        match = int(np.argmin(distances))
+        scale = max(1.0, abs(pole_value))
+        if distances[match] <= tol * scale:
+            remaining_zeros.pop(match)
+            remaining_poles.remove(pole_value)
+    reduced_num = numerator_gain * np.poly(remaining_zeros)
+    reduced_den = denominator_gain * np.poly(remaining_poles)
+    return TransferFunction(np.real_if_close(reduced_num), np.real_if_close(reduced_den))
 
 
-def append(*systems: Any) -> TransferFunction:
-    # Append SISO systems on the diagonal of a block-diagonal state-space model.
+def append(*systems: Any) -> StateSpace:
+    """Append systems as a block-diagonal state-space model."""
+    if not systems:
+        raise RuntimeError_("append requires at least one system")
     from scipy.linalg import block_diag
 
     As, Bs, Cs, Ds = [], [], [], []
-    for s in systems:
-        ss = _lti(s)
-        if isinstance(ss, _sig.TransferFunction):
-            ss = ss.to_ss()
-        As.append(np.asarray(ss.A))
-        Bs.append(np.asarray(ss.B))
-        Cs.append(np.asarray(ss.C))
-        Ds.append(np.asarray(ss.D))
-    A = block_diag(*As)
-    B = block_diag(*Bs)
-    C = block_diag(*Cs)
-    D = block_diag(*Ds)
-    num, den = _sig.ss2tf(A, B, C, D)
-    return TransferFunction(num, den)
+    for system in systems:
+        item = _lti(system)
+        if isinstance(item, _sig.TransferFunction):
+            item = item.to_ss()
+        As.append(np.asarray(item.A))
+        Bs.append(np.asarray(item.B))
+        Cs.append(np.asarray(item.C))
+        Ds.append(np.asarray(item.D))
+    return StateSpace(block_diag(*As), block_diag(*Bs), block_diag(*Cs), block_diag(*Ds))
 
 
 # ---------------------------------------------------------------------------
@@ -510,22 +520,33 @@ def pid(Kp: Any, Ki: Any = 0, Kd: Any = 0) -> TransferFunction:
 
 
 def ctrb(A: Any, B: Any) -> np.ndarray:
-    from scipy.signal import ctrb as _ctrb
-
-    return _ctrb(np.asarray(as_array(A)), np.asarray(as_array(B)))
+    """Build the controllability matrix [B AB ... A^(n-1)B]."""
+    A = np.asarray(as_array(A), dtype=float)
+    B = np.asarray(as_array(B), dtype=float)
+    if A.ndim != 2 or A.shape[0] != A.shape[1] or B.ndim != 2 or B.shape[0] != A.shape[0]:
+        raise RuntimeError_("ctrb expects square A and compatible B")
+    return np.hstack([np.linalg.matrix_power(A, k) @ B for k in range(A.shape[0])])
 
 
 def obsv(A: Any, C: Any) -> np.ndarray:
-    from scipy.signal import obsv as _obsv
-
-    return _obsv(np.asarray(as_array(A)), np.asarray(as_array(C)))
+    """Build the observability matrix [C; CA; ...; CA^(n-1)]."""
+    A = np.asarray(as_array(A), dtype=float)
+    C = np.asarray(as_array(C), dtype=float)
+    if A.ndim != 2 or A.shape[0] != A.shape[1] or C.ndim != 2 or C.shape[1] != A.shape[0]:
+        raise RuntimeError_("obsv expects square A and compatible C")
+    return np.vstack([C @ np.linalg.matrix_power(A, k) for k in range(A.shape[0])])
 
 
 def lqr(A: Any, B: Any, Q: Any, R: Any) -> np.ndarray:
-    from scipy.signal import lqr as _lqr
+    """Continuous-time LQR gain using the algebraic Riccati equation."""
+    from scipy.linalg import solve, solve_continuous_are
 
-    K, _, _ = _lqr(np.asarray(as_array(A)), np.asarray(as_array(B)), np.asarray(as_array(Q)), np.asarray(as_array(R)))
-    return K
+    A = np.asarray(as_array(A), dtype=float)
+    B = np.asarray(as_array(B), dtype=float)
+    Q = np.asarray(as_array(Q), dtype=float)
+    R = np.asarray(as_array(R), dtype=float)
+    P = solve_continuous_are(A, B, Q, R)
+    return solve(R, B.T @ P)
 
 
 def dlqr(A: Any, B: Any, Q: Any, R: Any) -> np.ndarray:
@@ -548,13 +569,35 @@ def place(A: Any, B: Any, p: Any) -> np.ndarray:
 
 
 def acker(A: Any, B: Any, p: Any) -> np.ndarray:
-    return place(A, B, p)
+    """Compute a SISO state-feedback gain with Ackermann's formula."""
+    A = np.asarray(as_array(A), dtype=float)
+    B = np.asarray(as_array(B), dtype=float)
+    poles = np.asarray(as_array(p), dtype=complex).reshape(-1)
+    if A.ndim != 2 or A.shape[0] != A.shape[1] or B.shape != (A.shape[0], 1):
+        raise RuntimeError_("acker requires square A and a single input column B")
+    n = A.shape[0]
+    if poles.size != n:
+        raise RuntimeError_("acker requires exactly one desired pole per state")
+    controllability = ctrb(A, B)
+    if np.linalg.matrix_rank(controllability) < n:
+        raise RuntimeError_("acker requires a controllable system")
+    coefficients = np.poly(poles)
+    phi = np.linalg.matrix_power(A, n)
+    for index, coefficient in enumerate(coefficients[1:]):
+        phi = phi + coefficient * np.linalg.matrix_power(A, n - index - 1)
+    e_n = np.zeros((n, 1))
+    e_n[-1, 0] = 1.0
+    gain = np.linalg.solve(controllability.T, e_n).T @ phi
+    return np.real_if_close(gain)
 
 
 def lyap(A: Any, Q: Any) -> np.ndarray:
+    """Solve A X + X A' + Q = 0 (MATLAB lyap convention)."""
     from scipy.linalg import solve_continuous_lyapunov
 
-    return solve_continuous_lyapunov(np.asarray(as_array(A)), np.asarray(as_array(Q)))
+    return solve_continuous_lyapunov(
+        np.asarray(as_array(A)), -np.asarray(as_array(Q))
+    )
 
 
 def care(A: Any, B: Any, Q: Any, R: Any) -> np.ndarray:
@@ -610,15 +653,23 @@ def margin(sys: Any, nout: int = 4) -> Any:
     pm = np.inf
     wcg = np.nan
     wcp = np.nan
+    positive_w = np.maximum(w, np.finfo(float).tiny)
+    log_w = np.log(positive_w)
     for i in range(len(w) - 1):
-        if phase[i] <= -180 <= phase[i + 1] or phase[i + 1] <= -180 <= phase[i]:
-            wcg = w[i]
-            gm = -mag[i]
+        if (phase[i] + 180.0) * (phase[i + 1] + 180.0) <= 0 and phase[i + 1] != phase[i]:
+            fraction = (-180.0 - phase[i]) / (phase[i + 1] - phase[i])
+            crossing_log_w = log_w[i] + fraction * (log_w[i + 1] - log_w[i])
+            wcg = float(np.exp(crossing_log_w))
+            magnitude_at_crossing = float(np.interp(crossing_log_w, log_w, mag))
+            gm = float(10.0 ** (-magnitude_at_crossing / 20.0))
             break
-    for i in range(len(w)):
-        if mag[i] <= 0:
-            pm = 180 + phase[i]
-            wcp = w[i]
+    for i in range(len(w) - 1):
+        if mag[i] * mag[i + 1] <= 0 and mag[i + 1] != mag[i]:
+            fraction = -mag[i] / (mag[i + 1] - mag[i])
+            crossing_log_w = log_w[i] + fraction * (log_w[i + 1] - log_w[i])
+            wcp = float(np.exp(crossing_log_w))
+            phase_at_crossing = float(np.interp(crossing_log_w, log_w, phase))
+            pm = float(180.0 + phase_at_crossing)
             break
     outputs = (np.array([[gm]]), np.array([[pm]]), np.array([[wcg]]), np.array([[wcp]]))
     return outputs[:nout] if nout >= 2 else outputs[0]
