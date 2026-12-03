@@ -145,6 +145,8 @@ from .compat import (  # noqa: E402
     upper,
 )
 from .controlsys import (  # noqa: E402
+    StateSpace,
+    TransferFunction,
     acker,
     append,
     bandwidth,
