@@ -22,10 +22,8 @@ def _poly(x: Any) -> np.ndarray:
         raise RuntimeError_("transfer function coefficients cannot be empty")
     if not np.all(np.isfinite(a)):
         raise RuntimeError_("transfer function coefficients must be finite")
-    a = np.trim_zeros(a, trim="f")
-    if a.size == 0:
-        raise RuntimeError_("transfer function polynomial cannot be identically zero")
-    return a
+    # A zero numerator is a valid zero transfer function; keep it intact.
+    return np.trim_zeros(a, trim="f") if np.any(a) else a
 
 
 class TransferFunction:
@@ -36,6 +34,8 @@ class TransferFunction:
     def __init__(self, num: Any, den: Any) -> None:
         self.num = _poly(num)
         self.den = _poly(den)
+        if self.den.size == 0 or not np.any(self.den):
+            raise RuntimeError_("transfer function denominator cannot be zero")
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return (
@@ -135,28 +135,53 @@ def _response(sys: Any, method: str, time_spec: Any = None) -> tuple[np.ndarray,
     return np.asarray(T).reshape(-1), np.asarray(y).reshape(-1)
 
 
-def step(sys: Any, time_spec: Any = None) -> np.ndarray:
-    """Plot and return the unit-step response; optionally accept a time vector."""
+def _state_step_response(sys: Any, T: np.ndarray) -> np.ndarray:
+    s = _lti(sys)
+    if isinstance(s, _sig.TransferFunction):
+        s = s.to_ss()
+    _, _, states = _sig.lsim(s, U=np.ones_like(T), T=T)
+    return np.asarray(states)
+
+
+def _state_impulse_response(sys: Any, T: np.ndarray) -> np.ndarray:
+    from scipy.linalg import expm
+
+    s = _lti(sys)
+    if isinstance(s, _sig.TransferFunction):
+        s = s.to_ss()
+    if s.B.shape[1] != 1:
+        raise RuntimeError_("impulse state output currently requires a SISO system")
+    return np.asarray([expm(s.A * time) @ s.B[:, 0] for time in T])
+
+
+def step(sys: Any, time_spec: Any = None, nout: int = 1) -> Any:
+    """Plot the unit-step response; optionally return time and state vectors."""
     T, y = _response(sys, "step", time_spec)
     _graphics.plot(T, y)
     _graphics.xlabel("Time (seconds)")
     _graphics.ylabel("Amplitude")
     _graphics.title("Step Response")
-    return y.reshape(-1, 1)
+    outputs = [y.reshape(-1, 1), T.reshape(-1, 1)]
+    if nout >= 3:
+        outputs.append(_state_step_response(sys, T))
+    return outputs[0] if nout <= 1 else tuple(outputs[:nout])
 
 
-def impulse(sys: Any, time_spec: Any = None) -> np.ndarray:
-    """Plot and return the unit-impulse response; optionally accept a time vector."""
+def impulse(sys: Any, time_spec: Any = None, nout: int = 1) -> Any:
+    """Plot the unit-impulse response; optionally return time and state vectors."""
     T, y = _response(sys, "impulse", time_spec)
     _graphics.plot(T, y)
     _graphics.xlabel("Time (seconds)")
     _graphics.ylabel("Amplitude")
     _graphics.title("Impulse Response")
-    return y.reshape(-1, 1)
+    outputs = [y.reshape(-1, 1), T.reshape(-1, 1)]
+    if nout >= 3:
+        outputs.append(_state_impulse_response(sys, T))
+    return outputs[0] if nout <= 1 else tuple(outputs[:nout])
 
 
-def lsim(sys: Any, u: Any, t: Any) -> np.ndarray:
-    """Plot the response to input ``u`` over times ``t`` and return the output."""
+def lsim(sys: Any, u: Any, t: Any, nout: int = 1) -> Any:
+    """Plot a simulated response; optionally return time and state trajectories."""
     s = _lti(sys)
     u_arr = np.asarray(as_array(u), dtype=float).reshape(-1)
     t_arr = _time_vector(t, "time vector")
@@ -164,9 +189,10 @@ def lsim(sys: Any, u: Any, t: Any) -> np.ndarray:
         raise RuntimeError_("input signal and time vector must have the same number of samples")
     if not np.all(np.isfinite(u_arr)):
         raise RuntimeError_("input signal must contain finite values")
-    T, y, _ = _sig.lsim(s, U=u_arr, T=t_arr)
+    T, y, x = _sig.lsim(s, U=u_arr, T=t_arr)
     _graphics.plot(T, y)
-    return np.asarray(y).reshape(-1, 1)
+    outputs = (np.asarray(y).reshape(-1, 1), np.asarray(T).reshape(-1, 1), np.asarray(x))
+    return outputs[0] if nout <= 1 else outputs[:nout]
 
 
 def _first_cross(t: np.ndarray, y: np.ndarray, level: float) -> float | None:
@@ -298,12 +324,16 @@ def zero(sys: Any) -> np.ndarray:
 # ---------------------------------------------------------------------------
 
 
-def damp(sys: Any) -> np.ndarray:
-    s = _lti(sys)
-    p = np.roots(np.asarray(s.den).reshape(-1))
+def damp(sys: Any, nout: int = 1) -> Any:
+    """Return natural frequency and damping ratio for each pole."""
+    p = pole(sys).reshape(-1)
     wn = np.abs(p)
-    z = -np.real(p) / np.where(wn == 0, 1.0, wn)
-    return np.asarray([wn, z]).T
+    zeta = np.divide(-np.real(p), wn, out=np.zeros_like(wn, dtype=float), where=wn != 0)
+    if nout >= 3:
+        return wn.reshape(-1, 1), zeta.reshape(-1, 1), p.reshape(-1, 1)
+    if nout == 2:
+        return wn.reshape(-1, 1), zeta.reshape(-1, 1)
+    return np.column_stack((wn, zeta))
 
 
 def evalfr(sys: Any, s: Any) -> np.ndarray:
@@ -347,45 +377,45 @@ def dcgain2(sys: Any) -> np.ndarray:
 
 def tfdata(sys: Any, nout: int = 2) -> Any:
     num, den = _tf_arrays(sys)
-    if nout >= 2:
-        return num.reshape(1, -1), den.reshape(1, -1)
-    return num.reshape(1, -1)
+    outputs = (num.reshape(1, -1), den.reshape(1, -1))
+    return outputs[:nout] if nout >= 2 else outputs[0]
 
 
 def ssdata(sys: Any, nout: int = 4) -> Any:
     s = _lti(sys)
     if isinstance(s, _sig.TransferFunction):
         s = s.to_ss()
-    A = np.asarray(s.A)
-    B = np.asarray(s.B)
-    C = np.asarray(s.C)
-    D = np.asarray(s.D)
-    return A, B, C, D
+    outputs = (np.asarray(s.A), np.asarray(s.B), np.asarray(s.C), np.asarray(s.D))
+    return outputs[:nout] if nout >= 2 else outputs[0]
 
 
-def tf2ss(num: Any, den: Any) -> Any:
-    A, B, C, D = _sig.tf2ss(np.asarray(as_array(num)).flatten(), np.asarray(as_array(den)).flatten())
-    return A, B, C, D
+def tf2ss(num: Any, den: Any, nout: int = 4) -> Any:
+    outputs = _sig.tf2ss(np.asarray(as_array(num)).flatten(), np.asarray(as_array(den)).flatten())
+    return outputs[:nout] if nout >= 2 else outputs[0]
 
 
-def ss2tf(A: Any, B: Any, C: Any, D: Any) -> Any:
+def ss2tf(A: Any, B: Any, C: Any, D: Any, nout: int = 2) -> Any:
     num, den = _sig.ss2tf(np.asarray(as_array(A)), np.asarray(as_array(B)), np.asarray(as_array(C)), np.asarray(as_array(D)))
-    return num.reshape(1, -1), den.reshape(1, -1)
+    outputs = (num.reshape(1, -1), den.reshape(1, -1))
+    return outputs[:nout] if nout >= 2 else outputs[0]
 
 
-def tf2zp(num: Any, den: Any) -> Any:
+def tf2zp(num: Any, den: Any, nout: int = 3) -> Any:
     z, p, k = _sig.tf2zpk(np.asarray(as_array(num)).flatten(), np.asarray(as_array(den)).flatten())
-    return z.reshape(-1, 1), p.reshape(-1, 1), np.array([[k]])
+    outputs = (z.reshape(-1, 1), p.reshape(-1, 1), np.array([[k]]))
+    return outputs[:nout] if nout >= 2 else outputs[0]
 
 
-def zp2tf(z: Any, p: Any, k: Any) -> Any:
+def zp2tf(z: Any, p: Any, k: Any, nout: int = 2) -> Any:
     num, den = _sig.zpk2tf(np.asarray(as_array(z)).flatten(), np.asarray(as_array(p)).flatten(), float(scalar_value(k)))
-    return num.reshape(1, -1), den.reshape(1, -1)
+    outputs = (num.reshape(1, -1), den.reshape(1, -1))
+    return outputs[:nout] if nout >= 2 else outputs[0]
 
 
-def ss2zp(A: Any, B: Any, C: Any, D: Any) -> Any:
+def ss2zp(A: Any, B: Any, C: Any, D: Any, nout: int = 3) -> Any:
     z, p, k = _sig.ss2zpk(np.asarray(as_array(A)), np.asarray(as_array(B)), np.asarray(as_array(C)), np.asarray(as_array(D)))
-    return z.reshape(-1, 1), p.reshape(-1, 1), np.array([[k]])
+    outputs = (z.reshape(-1, 1), p.reshape(-1, 1), np.array([[k]]))
+    return outputs[:nout] if nout >= 2 else outputs[0]
 
 
 def minreal(sys: Any) -> TransferFunction:
@@ -544,14 +574,23 @@ def dare(A: Any, B: Any, Q: Any, R: Any) -> np.ndarray:
 # ---------------------------------------------------------------------------
 
 
-def bode(sys: Any, w: Any = None) -> tuple[np.ndarray, np.ndarray]:
+def bode(sys: Any, w: Any = None, nout: int = 2) -> Any:
+    """Return Bode magnitude (linear), phase (degrees), and optional frequencies."""
     s = _lti(sys)
     if w is None:
-        w, mag, phase = _sig.bode(s)
+        frequencies, magnitude_db, phase = _sig.bode(s)
     else:
-        w = np.asarray(as_array(w)).flatten()
-        w, mag, phase = _sig.bode(s, w=w)
-    return np.asarray(mag).reshape(-1, 1), np.asarray(phase).reshape(-1, 1)
+        frequencies = np.asarray(as_array(w), dtype=float).flatten()
+        if frequencies.size == 0 or np.any(frequencies < 0) or not np.all(np.isfinite(frequencies)):
+            raise RuntimeError_("frequency vector must contain finite non-negative values")
+        frequencies, magnitude_db, phase = _sig.bode(s, w=frequencies)
+    magnitude = 10.0 ** (np.asarray(magnitude_db) / 20.0)
+    outputs = (
+        magnitude.reshape(-1, 1),
+        np.asarray(phase).reshape(-1, 1),
+        np.asarray(frequencies).reshape(-1, 1),
+    )
+    return outputs[:nout] if nout >= 2 else outputs[0]
 
 
 def freqresp(sys: Any, w: Any) -> np.ndarray:
@@ -561,7 +600,7 @@ def freqresp(sys: Any, w: Any) -> np.ndarray:
     return np.asarray(h).reshape(-1, 1)
 
 
-def margin(sys: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def margin(sys: Any, nout: int = 4) -> Any:
     s = _lti(sys)
     w, mag, phase = _sig.bode(s)
     w = np.asarray(w)
@@ -581,16 +620,28 @@ def margin(sys: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
             pm = 180 + phase[i]
             wcp = w[i]
             break
-    return np.array([[gm]]), np.array([[pm]]), np.array([[wcg]]), np.array([[wcp]])
+    outputs = (np.array([[gm]]), np.array([[pm]]), np.array([[wcg]]), np.array([[wcp]]))
+    return outputs[:nout] if nout >= 2 else outputs[0]
 
 
-def nyquist(sys: Any) -> tuple[np.ndarray, np.ndarray]:
+def nyquist(sys: Any, w: Any = None, nout: int = 2) -> Any:
     s = _lti(sys)
-    w, h = _sig.freqresp(s)
-    return np.asarray(h.real).reshape(-1, 1), np.asarray(h.imag).reshape(-1, 1)
+    if w is None:
+        frequencies, h = _sig.freqresp(s)
+    else:
+        frequencies = np.asarray(as_array(w), dtype=float).flatten()
+        if frequencies.size == 0 or np.any(frequencies < 0) or not np.all(np.isfinite(frequencies)):
+            raise RuntimeError_("frequency vector must contain finite non-negative values")
+        frequencies, h = _sig.freqresp(s, frequencies)
+    outputs = (
+        np.asarray(h.real).reshape(-1, 1),
+        np.asarray(h.imag).reshape(-1, 1),
+        np.asarray(frequencies).reshape(-1, 1),
+    )
+    return outputs[:nout] if nout >= 2 else outputs[0]
 
 
-def gensig(kind: Any, tau: Any, tfinal: Any, Ts: Any = None) -> tuple[np.ndarray, np.ndarray]:
+def gensig(kind: Any, tau: Any, tfinal: Any, Ts: Any = None, nout: int = 2) -> Any:
     """Generate sine, square, or pulse test signals and their time vector."""
     kind_name = str(kind).lower()
     final_time = float(scalar_value(tfinal))
@@ -609,11 +660,12 @@ def gensig(kind: Any, tau: Any, tfinal: Any, Ts: Any = None) -> tuple[np.ndarray
         u = _sig.square(2 * np.pi * t / period, duty=0.5)
     else:
         raise RuntimeError_(f"unsupported signal type '{kind}'")
-    return u.reshape(-1, 1), t.reshape(-1, 1)
+    outputs = (u.reshape(-1, 1), t.reshape(-1, 1))
+    return outputs[:nout] if nout >= 2 else outputs[0]
 
 
-def initial(sys: Any, x0: Any) -> np.ndarray:
-    """Return the zero-input response for the supplied initial state."""
+def initial(sys: Any, x0: Any, nout: int = 1) -> Any:
+    """Return the zero-input response; optionally return time and states."""
     s = _lti(sys)
     if isinstance(s, _sig.TransferFunction):
         s = s.to_ss()
@@ -621,5 +673,6 @@ def initial(sys: Any, x0: Any) -> np.ndarray:
     if x0_arr.size != s.A.shape[0]:
         raise RuntimeError_("initial state vector must match the number of states")
     t = np.linspace(0.0, 1.0, 100)
-    _, y, _ = _sig.lsim(s, U=np.zeros_like(t), T=t, X0=x0_arr)
-    return np.asarray(y).reshape(-1, 1)
+    T, y, x = _sig.lsim(s, U=np.zeros_like(t), T=t, X0=x0_arr)
+    outputs = (np.asarray(y).reshape(-1, 1), np.asarray(T).reshape(-1, 1), np.asarray(x))
+    return outputs[:nout] if nout >= 2 else outputs[0]
