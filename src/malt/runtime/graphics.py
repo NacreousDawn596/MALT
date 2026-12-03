@@ -504,6 +504,7 @@ def imread(filename: Any, *args: Any) -> np.ndarray:
 
     path = Path(path_arg).expanduser()
     try:
+        import numpy as np
         from matplotlib.image import imread as _imread
 
         data = np.asarray(_imread(path))
