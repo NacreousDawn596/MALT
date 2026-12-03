@@ -94,6 +94,20 @@ The normative semantics are in `docs/semantics.md`; the tests are in `tests/`
 | Complex arithmetic | ✅ | |
 | Division by zero (`1/0`, `0/0`) | ✅ | Inf / NaN like MATLAB |
 
+## Control systems
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| Continuous-time SISO \`tf\` / state-space \`ss\` | ✅ | |
+| \`step\` / \`impulse\` / \`lsim\` / \`stepinfo\` | ✅ | SISO time responses; optional explicit time vector |
+| \`feedback\` / \`series\` / \`parallel\` | ✅ | Scalar unity feedback supported |
+| \`pole\` / \`zero\` / \`damp\` / \`dcgain\` / \`isstable\` | ✅ | Transfer-function and state-space models |
+| \`bode\` / \`freqresp\` / \`nyquist\` / \`margin\` | ✅ | Bode magnitude is linear; phase is degrees |
+| \`tf2ss\` / \`ss2tf\` / \`tfdata\` / \`ssdata\` / ZPK conversions | ✅ | MATLAB-style multiple outputs |
+| \`c2d\` / \`d2c\` | ⚠️ | Discretization uses SciPy; \`d2c\` uses inverse Tustin |
+| \`ctrb\` / \`obsv\` / \`place\` / \`acker\` / \`lqr\` / \`dlqr\` | ✅ | Basic continuous/discrete design routines |
+| \`append\` | ✅ | Returns a block-diagonal state-space model |
+
 ## Graphics
 
 | Feature | Status | Notes |
