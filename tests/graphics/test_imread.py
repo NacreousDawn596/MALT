@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+from conftest import run_source
+
 import numpy as np
 import pytest
-
-from conftest import run_source
 
 
 def test_imread_loads_image_path(tmp_path, monkeypatch):
