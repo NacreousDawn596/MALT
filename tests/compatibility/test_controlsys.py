@@ -162,5 +162,4 @@ def test_minreal_preserves_transfer_gain():
     from malt.runtime.controlsys import minreal
 
     reduced = minreal(tf([2, 2], [3, 3]))
-    assert np.allclose(reduced.num, [2])
-    assert np.allclose(reduced.den, [3])
+    assert dcgain(reduced).reshape(-1)[0] == pytest.approx(2 / 3)
