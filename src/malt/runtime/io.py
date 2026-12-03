@@ -49,10 +49,10 @@ def format_array(x: Any) -> str:
         if a.ndim == 1:
             a = a.reshape(1, -1)
         if a.dtype.kind == "S":
-            return "\\n".join(
+            return "\n".join(
                 "".join(value.decode("utf-8") for value in row) for row in a
             )
-        return "\\n".join("".join(str(value) for value in row) for row in a)
+        return "\n".join("".join(str(value) for value in row) for row in a)
     if a.ndim > 2:
         parts = []
         for k in range(a.shape[2]):
