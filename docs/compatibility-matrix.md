@@ -88,11 +88,25 @@ The normative semantics are in `docs/semantics.md`; the tests are in `tests/`
 | Type predicates `isnumeric ischar isempty isscalar isvector ismatrix isrow iscolumn isreal isfloat islogical isnan isinf isfinite` | ✅ | |
 | String helpers `lower upper strcmp strcmpi strcat strjoin strsplit num2str` | ✅ | |
 | Linear algebra `det inv rank trace norm cond eig svd lu qr chol pinv polyfit` | ✅ | |
-| `\` `/` (solve; singular → least squares) | ✅ | |
+| Left/right matrix division (solve; singular → least squares) | ✅ | |
 | `eig`/`eigvals` (sorted ascending, real when applicable) | ✅ | |
 | `integral fzero roots ode45` | ✅ | SciPy-backed |
 | Complex arithmetic | ✅ | |
 | Division by zero (`1/0`, `0/0`) | ✅ | Inf / NaN like MATLAB |
+
+## Control systems
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| Continuous-time SISO `tf` / state-space `ss` | ✅ | |
+| `step` / `impulse` / `lsim` / `stepinfo` | ✅ | SISO time responses; optional explicit time vector |
+| `feedback` / `series` / `parallel` | ✅ | Scalar unity feedback supported |
+| `pole` / `zero` / `damp` / `dcgain` / `isstable` | ✅ | Transfer-function and state-space models |
+| `bode` / `freqresp` / `nyquist` / `margin` | ✅ | Bode magnitude is linear; phase is degrees |
+| `tf2ss` / `ss2tf` / `tfdata` / `ssdata` / ZPK conversions | ✅ | MATLAB-style multiple outputs |
+| `c2d` / `d2c` | ⚠️ | Discretization uses SciPy; `d2c` uses inverse Tustin |
+| `ctrb` / `obsv` / `place` / `acker` / `lqr` / `dlqr` | ✅ | Basic continuous/discrete design routines |
+| `append` | ✅ | Returns a block-diagonal state-space model |
 
 ## Graphics
 
@@ -119,7 +133,7 @@ The normative semantics are in `docs/semantics.md`; the tests are in `tests/`
 | Source-aware errors (file/line + excerpt) | ✅ | |
 | Error categories (index/dimension/undefined/…) | ✅ | |
 | Char arithmetic (`'a' + 1`) | 🔸 | MATLAB does ASCII arithmetic; MALT rejects |
-| Singular `\` solve | ✅ | least-squares fallback, no crash |
+| Singular left-division solve | ✅ | least-squares fallback, no crash |
 
 ## Intentionally different (summary)
 

@@ -87,7 +87,15 @@ BUILTINS = frozenset(
 )
 
 # Builtins with output-count-aware semantics.
-MULTIOUT = frozenset({"eig", "svd", "ode45", "lu", "qr"})
+MULTIOUT = frozenset(
+    {
+        "eig", "svd", "ode45", "lu", "qr",
+        # Control-system functions with MATLAB-style output-count semantics.
+        "step", "impulse", "lsim", "damp", "tfdata", "ssdata",
+        "tf2ss", "ss2tf", "tf2zp", "zp2tf", "ss2zp",
+        "bode", "margin", "nyquist", "gensig", "initial",
+    }
+)
 
 # Builtins that produce no meaningful value to display when called without a
 # trailing semicolon (commands, plotting, and graphics state setters).

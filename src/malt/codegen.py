@@ -244,7 +244,7 @@ class CodeGenerator:
             return f"{name}({args})"
         if name in _MULTIOUT:
             args = ", ".join(self.gen_expr(a) for a in node.args)
-            return f"_ml.{name}({args}, {nout})"
+            return f"_ml.{name}({args}, nout={nout})"
         if name in _BUILTINS:
             args = ", ".join(self.gen_expr(a) for a in node.args)
             return f"_ml.{name}({args})"
