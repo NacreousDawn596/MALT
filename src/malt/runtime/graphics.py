@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 from typing import Any
+
+import numpy as np
 
 import matplotlib
 
@@ -489,6 +492,29 @@ def imagesc(A: Any, *args: Any) -> Any:
 
 def image(A: Any, *args: Any) -> Any:
     return imagesc(A, *args)
+
+
+def imread(filename: Any, *args: Any) -> np.ndarray:
+    """Read an image file and return its pixel array (MATLAB-style imread).
+
+    The filename is a normal string argument; MALT intentionally does not
+    open a MATLAB-style file picker. Paths are resolved by the process cwd.
+    """
+    path_arg = as_array(filename)
+    if not isinstance(path_arg, str):
+        raise RuntimeError_("imread filename must be a string")
+
+    path = Path(path_arg).expanduser()
+    try:
+        from matplotlib.image import imread as _imread
+
+        data = np.asarray(_imread(path))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError_(f"imread: cannot read '{path_arg}': {exc}") from exc
+
+    # MATLAB stores grayscale and RGB(A) images as HxW[xC] arrays. Keep the
+    # dtype returned by Matplotlib (usually uint8 or floating-point).
+    return data
 
 
 def colorbar(*args: Any) -> Any:

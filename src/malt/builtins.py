@@ -23,7 +23,7 @@ BUILTINS = frozenset(
         "title", "xlabel", "ylabel", "zlabel", "legend", "grid", "xlim",
         "ylim", "zlim", "axis", "scatter", "bar", "histogram", "stem",
         "stairs", "semilogy", "semilogx", "loglog", "errorbar", "fill",
-        "imagesc", "image", "colorbar", "contour", "contourf", "mesh", "surf",
+        "imagesc", "image", "imread", "colorbar", "contour", "contourf", "mesh", "surf",
         "view", "saveas", "exportgraphics", "who", "whos", "help",
         "show", "drawnow",
         "struct", "fieldnames", "isfield", "iscell", "isstruct", "getfield",
