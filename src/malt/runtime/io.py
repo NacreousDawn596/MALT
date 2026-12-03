@@ -43,6 +43,16 @@ def format_array(x: Any) -> str:
     if a.dtype == bool:
         a = a.astype(float)
     a = np.asarray(a)
+    # Character matrices are stored as one Unicode code point per element.
+    # Display each row without numeric formatting or inter-character padding.
+    if a.dtype.kind in {"U", "S"} and a.ndim <= 2:
+        if a.ndim == 1:
+            a = a.reshape(1, -1)
+        if a.dtype.kind == "S":
+            return "\n".join(
+                "".join(value.decode("utf-8") for value in row) for row in a
+            )
+        return "\n".join("".join(str(value) for value in row) for row in a)
     if a.ndim > 2:
         parts = []
         for k in range(a.shape[2]):

@@ -87,3 +87,20 @@ def test_strcat():
 def test_num2str_scalar():
     ns, _ = run_source("s = num2str(3.5);\n")
     assert ns["s"] == "3.5"
+
+def test_character_matrix_concatenation_with_num2str():
+    ns, out = run_source(
+        "hmax = 12;\ns = ['hmax = ', num2str(hmax)];\n"
+        "disp(['hmax = ', num2str(hmax)]);\n"
+    )
+    assert ns["s"] == "hmax = 12"
+    assert "hmax = 12" in out
+
+
+def test_character_matrix_multiple_rows():
+    ns, out = run_source(
+        "s = ['left'; 'rght'];\nis_text = ischar(s);\ndisp(s);\n"
+    )
+    assert ns["s"].shape == (2, 4)
+    assert scalar(ns, "is_text") == 1
+    assert out.strip() == "left\nrght"

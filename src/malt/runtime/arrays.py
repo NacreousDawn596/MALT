@@ -168,18 +168,42 @@ def _scalar(x: Any) -> Any:
     return scalar_value(x)
 
 
-def matrix(rows: list[list[Any]]) -> np.ndarray:
-    """Build a MATLAB matrix from a list of row lists (each a list of values)."""
+def matrix(rows: list[list[Any]]) -> Any:
+    """Build a MATLAB matrix, preserving character-row concatenation.
+
+    MATLAB treats adjacent character vectors inside a matrix literal as
+    horizontal character concatenation. MALT represents a character row as a
+    Python string, so an all-character row is returned as one string instead
+    of an array whose elements are whole strings.
+    """
     if not rows:
         return np.empty((0, 0))
-    built_rows = []
-    for row in rows:
-        if not row:
-            continue
-        items = [as_array(v) for v in row]
-        built_rows.append(np.hstack(items))
-    if not built_rows:
+
+    nonempty_rows = [row for row in rows if row]
+    if not nonempty_rows:
         return np.empty((0, 0))
+
+    items_by_row = [[as_array(value) for value in row] for row in nonempty_rows]
+    has_character_data = any(
+        isinstance(item, str) for row in items_by_row for item in row
+    )
+    if has_character_data:
+        if not all(isinstance(item, str) for row in items_by_row for item in row):
+            raise RuntimeError_(
+                "character data in a matrix literal can only be concatenated "
+                "with other character data; use num2str() for numeric values"
+            )
+        char_rows = ["".join(row) for row in items_by_row]
+        if len(char_rows) == 1:
+            return char_rows[0]
+        width = len(char_rows[0])
+        if any(len(row) != width for row in char_rows):
+            raise RuntimeError_(
+                "character rows in a matrix literal must have equal lengths"
+            )
+        return np.asarray([list(row) for row in char_rows], dtype="<U1")
+
+    built_rows = [np.hstack(row) for row in items_by_row]
     return np.vstack(built_rows)
 
 
